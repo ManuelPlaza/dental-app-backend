@@ -24,11 +24,11 @@ func (h *ChatHandler) Chat(c *gin.Context) {
 		return
 	}
 
-	reply, err := h.service.Chat(req.Messages)
+	resp, err := h.service.Chat(req.Messages)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Error al procesar tu consulta"})
 		return
 	}
 
-	c.JSON(http.StatusOK, domain.ChatResponse{Reply: reply})
+	c.JSON(http.StatusOK, resp)
 }

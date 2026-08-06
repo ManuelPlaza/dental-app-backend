@@ -43,8 +43,11 @@ type AppointmentRepository interface {
 	// GetActiveByPatientDocument retorna citas pending/scheduled de un paciente por cédula.
 	GetActiveByPatientDocument(doc string) ([]domain.Appointment, error)
 	// CancelByID cancela una cita atómicamente: solo actualiza si el status actual es pending/scheduled.
-	// Retorna (true, nil) si se canceló, (false, nil) si no estaba en estado cancelable.
 	CancelByID(id uint, reason, notes string) (bool, error)
+	// ConfirmByID confirma (pending→scheduled) atómicamente.
+	ConfirmByID(id uint) (bool, error)
+	// GetActiveByDocumentAndDate busca la cita activa (pending/scheduled) de un paciente en una fecha dada (YYYY-MM-DD).
+	GetActiveByDocumentAndDate(doc, date string) (*domain.Appointment, error)
 }
 
 // ... (interfaces anteriores)

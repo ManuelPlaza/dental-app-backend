@@ -3,6 +3,7 @@ package services
 import (
 	"dental-app/internal/adapters/deepseek"
 	"dental-app/internal/core/domain"
+	"strconv"
 	"dental-app/internal/core/ports"
 	"encoding/json"
 	"fmt"
@@ -62,20 +63,20 @@ var appointmentTools = []deepseek.Tool{
 		Type: "function",
 		Function: deepseek.ToolFunction{
 			Name:        "confirmar_cita",
-			Description: "Confirma una cita que está en estado pendiente. Solo usar después de que buscar_citas haya verificado la identidad del paciente.",
+			Description: "Confirma una cita pendiente. Usa la cédula del paciente y la fecha exacta (YYYY-MM-DD) que devolvió buscar_citas. NO inventes la fecha: cópiala del campo 'fecha_iso' del resultado de buscar_citas.",
 			Parameters: map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
-					"cita_id": map[string]interface{}{
-						"type":        "integer",
-						"description": "ID numérico de la cita a confirmar",
-					},
 					"document_number": map[string]interface{}{
 						"type":        "string",
-						"description": "Cédula del paciente (para verificar propiedad de la cita)",
+						"description": "Cédula del paciente verificado",
+					},
+					"fecha": map[string]interface{}{
+						"type":        "string",
+						"description": "Fecha de la cita en formato YYYY-MM-DD, exactamente como aparece en 'fecha_iso' del resultado de buscar_citas",
 					},
 				},
-				"required": []string{"cita_id", "document_number"},
+				"required": []string{"document_number", "fecha"},
 			},
 		},
 	},
@@ -83,20 +84,20 @@ var appointmentTools = []deepseek.Tool{
 		Type: "function",
 		Function: deepseek.ToolFunction{
 			Name:        "cancelar_cita",
-			Description: "Cancela una cita pendiente o agendada. Solo usar después de que buscar_citas haya verificado la identidad del paciente y el paciente haya confirmado explícitamente que desea cancelar.",
+			Description: "Cancela una cita pendiente o confirmada. Usa la cédula del paciente y la fecha exacta (YYYY-MM-DD) que devolvió buscar_citas. NO inventes la fecha: cópiala del campo 'fecha_iso' del resultado de buscar_citas.",
 			Parameters: map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
-					"cita_id": map[string]interface{}{
-						"type":        "integer",
-						"description": "ID numérico de la cita a cancelar",
-					},
 					"document_number": map[string]interface{}{
 						"type":        "string",
-						"description": "Cédula del paciente (para verificar propiedad de la cita)",
+						"description": "Cédula del paciente verificado",
+					},
+					"fecha": map[string]interface{}{
+						"type":        "string",
+						"description": "Fecha de la cita en formato YYYY-MM-DD, exactamente como aparece en 'fecha_iso' del resultado de buscar_citas",
 					},
 				},
-				"required": []string{"cita_id", "document_number"},
+				"required": []string{"document_number", "fecha"},
 			},
 		},
 	},
@@ -176,8 +177,8 @@ func (s *chatService) Chat(messages []domain.ChatMessage) (domain.ChatResponse, 
 		systemPrompt = ctx + "\n\n" + systemPrompt
 	}
 
-	if len(messages) > 6 {
-		messages = messages[len(messages)-6:]
+	if len(messages) > 12 {
+		messages = messages[len(messages)-12:]
 	}
 
 	dsMessages := make([]deepseek.Message, len(messages))
@@ -227,23 +228,23 @@ func (s *chatService) execTool(name, argsJSON string) string {
 
 	case "confirmar_cita":
 		var args struct {
-			CitaID         int    `json:"cita_id"`
 			DocumentNumber string `json:"document_number"`
+			Fecha          string `json:"fecha"`
 		}
 		if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
 			return errJSON("JSON inválido")
 		}
-		return s.toolConfirmarCita(uint(args.CitaID), args.DocumentNumber)
+		return s.toolConfirmarCita(args.DocumentNumber, args.Fecha)
 
 	case "cancelar_cita":
 		var args struct {
-			CitaID         int    `json:"cita_id"`
 			DocumentNumber string `json:"document_number"`
+			Fecha          string `json:"fecha"`
 		}
 		if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
 			return errJSON("JSON inválido")
 		}
-		return s.toolCancelarCita(uint(args.CitaID), args.DocumentNumber)
+		return s.toolCancelarCita(args.DocumentNumber, args.Fecha)
 	}
 	return errJSON("herramienta desconocida: " + name)
 }
@@ -300,9 +301,9 @@ func (s *chatService) toolBuscarCitas(doc, verificacion string) string {
 	for _, a := range appointments {
 		start := a.StartTime.Time.In(bogota)
 		c := map[string]interface{}{
-			"id":           a.ID,
 			"servicio":     a.Service.Name,
 			"fecha":        start.Format("02/01/2006"),
+			"fecha_iso":    start.Format("2006-01-02"),
 			"hora":         start.Format("03:04 PM"),
 			"estado":       statusLabel(a.Status),
 			"estado_code":  a.Status,
@@ -318,15 +319,11 @@ func (s *chatService) toolBuscarCitas(doc, verificacion string) string {
 	})
 }
 
-func (s *chatService) toolConfirmarCita(citaID uint, doc string) string {
-	appt, err := s.appointmentRepo.GetByID(citaID)
+func (s *chatService) toolConfirmarCita(doc, fecha string) string {
+	appt, err := s.appointmentRepo.GetActiveByDocumentAndDate(doc, fecha)
 	if err != nil {
-		return errJSON("No encontré la cita #" + fmt.Sprint(citaID))
-	}
-
-	// Verificar propiedad
-	if appt.Patient.DocumentNumber != doc {
-		return errJSON("Esa cita no corresponde a tu número de cédula.")
+		log.Printf("[chatbot:confirmar] doc=%s fecha=%s no encontrada: %v", doc, fecha, err)
+		return errJSON("No encontré una cita activa para esa fecha. Verifica que la fecha sea correcta.")
 	}
 	if appt.Status != "pending" {
 		bogota, _ := time.LoadLocation("America/Bogota")
@@ -337,15 +334,18 @@ func (s *chatService) toolConfirmarCita(citaID uint, doc string) string {
 		))
 	}
 
-	// Confirmar: pending → scheduled
-	appt.Status = "scheduled"
-	if err := s.appointmentRepo.Update(appt); err != nil {
+	confirmed, err := s.appointmentRepo.ConfirmByID(appt.ID)
+	if err != nil {
+		log.Printf("[chatbot:confirmar] error DB cita id=%d: %v", appt.ID, err)
 		return errJSON("No se pudo confirmar la cita. Intenta más tarde.")
+	}
+	if !confirmed {
+		return errJSON("No se pudo confirmar la cita. Es posible que ya haya sido modificada.")
 	}
 
 	bogota, _ := time.LoadLocation("America/Bogota")
 	start := appt.StartTime.Time.In(bogota)
-	log.Printf("[chatbot:audit] CONFIRMAR cita id=%d doc=%s fecha=%s", appt.ID, doc, start.Format("2006-01-02 15:04"))
+	log.Printf("[chatbot:audit] CONFIRMAR OK cita id=%d doc=%s fecha=%s", appt.ID, doc, start.Format("2006-01-02 15:04"))
 	return okJSON(map[string]interface{}{
 		"success": true,
 		"mensaje": fmt.Sprintf("✅ Cita confirmada para el %s a las %s. ¡Te esperamos!",
@@ -353,37 +353,57 @@ func (s *chatService) toolConfirmarCita(citaID uint, doc string) string {
 	})
 }
 
-func (s *chatService) toolCancelarCita(citaID uint, doc string) string {
-	// Verificar que la cita existe y pertenece al paciente
-	appt, err := s.appointmentRepo.GetByID(citaID)
+func (s *chatService) toolCancelarCita(doc, fecha string) string {
+	appt, err := s.appointmentRepo.GetActiveByDocumentAndDate(doc, fecha)
 	if err != nil {
-		log.Printf("[chatbot:cancelar] cita id=%d no encontrada: %v", citaID, err)
-		return errJSON("No encontré la cita #" + fmt.Sprint(citaID))
-	}
-	if appt.Patient.DocumentNumber != doc {
-		log.Printf("[chatbot:cancelar] cita id=%d doc_appt=%s doc_solicitante=%s — no coincide", citaID, appt.Patient.DocumentNumber, doc)
-		return errJSON("Esa cita no corresponde a tu número de cédula.")
+		log.Printf("[chatbot:cancelar] doc=%s fecha=%s no encontrada: %v", doc, fecha, err)
+		return errJSON("No encontré una cita activa para esa fecha. Verifica que la fecha sea correcta.")
 	}
 	if appt.Status != "pending" && appt.Status != "scheduled" {
-		log.Printf("[chatbot:cancelar] cita id=%d ya en estado=%s — no cancelable", citaID, appt.Status)
+		log.Printf("[chatbot:cancelar] cita id=%d ya en estado=%s — no cancelable", appt.ID, appt.Status)
 		return errJSON("La cita ya está en estado '" + statusLabel(appt.Status) + "' y no puede cancelarse.")
 	}
 
 	bogota, _ := time.LoadLocation("America/Bogota")
+	now := time.Now().In(bogota)
 	start := appt.StartTime.Time.In(bogota)
+	createdAt := appt.CreatedAt.In(bogota)
 
-	// Actualización atómica: un solo UPDATE sin cargar ni guardar el struct completo
-	cancelled, err := s.appointmentRepo.CancelByID(citaID, "patient_request", "Cancelada por el paciente vía chatbot")
+	// ── Política de cancelación ───────────────────────────────────────────────
+	minWait := cancelMinWaitHours()
+	minBefore := cancelMinHoursBefore()
+
+	// 1. Ventana mínima de espera después de crear la cita
+	canCancelAfter := createdAt.Add(time.Duration(minWait) * time.Hour)
+	if now.Before(canCancelAfter) {
+		log.Printf("[chatbot:cancelar] cita id=%d bloqueada: espera mínima no cumplida (puede cancelar después de %s)", appt.ID, canCancelAfter.Format("15:04"))
+		return errJSON(fmt.Sprintf(
+			"Por política, debes esperar al menos %d hora(s) después de crear la cita para cancelarla desde el chat. Podrás cancelarla a partir de las %s. Si es urgente, comunícate con nosotros directamente.",
+			minWait, canCancelAfter.Format("03:04 PM"),
+		))
+	}
+
+	// 2. Ventana máxima: no puede cancelar si falta menos de X horas para la cita
+	deadline := start.Add(-time.Duration(minBefore) * time.Hour)
+	if now.After(deadline) {
+		log.Printf("[chatbot:cancelar] cita id=%d bloqueada: muy cerca del inicio (deadline %s)", appt.ID, deadline.Format("15:04"))
+		return errJSON(fmt.Sprintf(
+			"Solo se pueden cancelar citas con al menos %d hora(s) de anticipación desde el chat. El plazo para esta cita ya venció. Por favor comunícate con el laboratorio directamente.",
+			minBefore,
+		))
+	}
+
+	cancelled, err := s.appointmentRepo.CancelByID(appt.ID, "patient_request", "Cancelada por el paciente vía chatbot")
 	if err != nil {
-		log.Printf("[chatbot:cancelar] error DB cita id=%d: %v", citaID, err)
+		log.Printf("[chatbot:cancelar] error DB cita id=%d: %v", appt.ID, err)
 		return errJSON("No se pudo cancelar la cita. Intenta más tarde.")
 	}
 	if !cancelled {
-		log.Printf("[chatbot:cancelar] cita id=%d no fue afectada (race condition o estado incorrecto)", citaID)
+		log.Printf("[chatbot:cancelar] cita id=%d no fue afectada (race condition)", appt.ID)
 		return errJSON("No se pudo cancelar la cita. Es posible que ya haya sido modificada. Consulta tus citas de nuevo.")
 	}
 
-	log.Printf("[chatbot:audit] CANCELAR OK cita id=%d doc=%s fecha=%s", citaID, doc, start.Format("2006-01-02 15:04"))
+	log.Printf("[chatbot:audit] CANCELAR OK cita id=%d doc=%s fecha=%s", appt.ID, doc, start.Format("2006-01-02 15:04"))
 	return okJSON(map[string]interface{}{
 		"success": true,
 		"mensaje": fmt.Sprintf("❌ Cita del %s a las %s cancelada correctamente. Si necesitas reagendar, puedes hacerlo desde nuestro sitio web.",
@@ -544,17 +564,27 @@ func (s *chatService) buildSystemPrompt() (string, error) {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 // verifyIdentity comprueba si el texto proporcionado por el paciente
-// contiene su nombre (primer nombre, apellido) o su teléfono registrado.
+// contiene suficientes palabras de su nombre o su teléfono registrado.
+// Acepta nombre parcial: basta con que 2+ palabras significativas coincidan,
+// lo que cubre casos como "Manuel Plaza" para "Manuel Fernando Plaza Reina".
 func verifyIdentity(provided string, patient *domain.Patient) bool {
 	p := strings.ToLower(strings.TrimSpace(provided))
-	fn := strings.ToLower(strings.TrimSpace(patient.FirstName))
-	ln := strings.ToLower(strings.TrimSpace(patient.LastName))
 
-	nameMatch := (fn != "" && strings.Contains(p, fn)) &&
-		(ln != "" && strings.Contains(p, ln))
-	phoneMatch := patient.Phone != "" && strings.Contains(p, strings.TrimSpace(patient.Phone))
+	// Verificación por teléfono (exacta)
+	if patient.Phone != "" && strings.Contains(p, strings.TrimSpace(patient.Phone)) {
+		return true
+	}
 
-	return nameMatch || phoneMatch
+	// Verificación por nombre: contar palabras significativas (>2 chars) que coincidan
+	fullName := strings.ToLower(patient.FirstName + " " + patient.LastName)
+	words := strings.Fields(fullName)
+	matches := 0
+	for _, w := range words {
+		if len(w) > 2 && strings.Contains(p, w) {
+			matches++
+		}
+	}
+	return matches >= 2
 }
 
 func statusLabel(s string) string {
@@ -589,4 +619,26 @@ func cfgVal(cfg *domain.ChatConfig, field func(*domain.ChatConfig) string, envKe
 		}
 	}
 	return os.Getenv(envKey)
+}
+
+// cancelMinWaitHours retorna las horas mínimas de espera después de crear la cita
+// antes de que el paciente pueda cancelarla vía chatbot (env: CANCEL_MIN_WAIT_HOURS, default: 1).
+func cancelMinWaitHours() int {
+	if v := os.Getenv("CANCEL_MIN_WAIT_HOURS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return 1
+}
+
+// cancelMinHoursBefore retorna las horas mínimas de anticipación requeridas para
+// cancelar vía chatbot antes del inicio de la cita (env: CANCEL_MIN_HOURS_BEFORE, default: 1).
+func cancelMinHoursBefore() int {
+	if v := os.Getenv("CANCEL_MIN_HOURS_BEFORE"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return 1
 }

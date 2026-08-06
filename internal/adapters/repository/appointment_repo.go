@@ -219,6 +219,34 @@ func (r *gormAppointmentRepo) CancelByID(id uint, reason, notes string) (bool, e
 	return result.RowsAffected > 0, nil
 }
 
+// ConfirmByID confirma (pending→scheduled) atómicamente.
+func (r *gormAppointmentRepo) ConfirmByID(id uint) (bool, error) {
+	result := r.db.Table(`"Appointments"`).
+		Where("id = ? AND status = ?", id, "pending").
+		Updates(map[string]interface{}{"status": "scheduled"})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return result.RowsAffected > 0, nil
+}
+
+// GetActiveByDocumentAndDate busca la cita activa (pending/scheduled) de un paciente en la fecha dada (YYYY-MM-DD).
+func (r *gormAppointmentRepo) GetActiveByDocumentAndDate(doc, date string) (*domain.Appointment, error) {
+	var app domain.Appointment
+	err := r.db.Table(`"Appointments"`).
+		Where(`patient_id IN (SELECT id FROM "Patient" WHERE document_number = ?)`, doc).
+		Where(`status IN ?`, []string{"pending", "scheduled"}).
+		Where(`DATE(start_time) = ?`, date).
+		Preload("Patient").
+		Preload("Service").
+		Preload("Specialist").
+		First(&app).Error
+	if err != nil {
+		return nil, err
+	}
+	return &app, nil
+}
+
 // GetMonthlyCancellations trae cancelaciones agrupadas por mes (últimos 6 meses)
 func (r *gormAppointmentRepo) GetMonthlyCancellations() ([]map[string]interface{}, error) {
 	var results []struct {
