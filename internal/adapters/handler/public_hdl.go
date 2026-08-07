@@ -17,6 +17,7 @@ type PublicHandler struct {
 	patientSvc     ports.PatientService
 	appointmentSvc ports.AppointmentService
 	consentRepo    ports.DataConsentRepository
+	referralRepo   ports.ReferralGraphRepository
 }
 
 func NewPublicHandler(
@@ -24,12 +25,14 @@ func NewPublicHandler(
 	patientSvc ports.PatientService,
 	appointmentSvc ports.AppointmentService,
 	consentRepo ports.DataConsentRepository,
+	referralRepo ports.ReferralGraphRepository,
 ) *PublicHandler {
 	return &PublicHandler{
 		serviceSvc:     serviceSvc,
 		patientSvc:     patientSvc,
 		appointmentSvc: appointmentSvc,
 		consentRepo:    consentRepo,
+		referralRepo:   referralRepo,
 	}
 }
 
@@ -43,6 +46,11 @@ type maskedPatientResponse struct {
 	Exists      bool    `json:"exists"`
 	HasConsent  bool    `json:"has_consent"`
 	ConsentDate *string `json:"consent_date,omitempty"` // fecha legible para mostrar en UI
+	// HasReferrer indica si el paciente YA tiene un referidor asignado en el grafo.
+	// El landing usa esto para OCULTAR el campo "¿Quién te recomendó?": si ya
+	// tiene referidor (set-once), no tiene sentido volver a preguntarlo.
+	// Solo un booleano por privacidad — nunca se expone el nombre del referidor.
+	HasReferrer bool `json:"has_referrer"`
 }
 
 // maskName enmascara un nombre dejando el primer y último carácter visibles.
@@ -120,6 +128,15 @@ func (h *PublicHandler) FindPatientByDocument(c *gin.Context) {
 		consentDate = &formatted
 	}
 
+	// Verificar si ya tiene referidor en el grafo (set-once). No es fatal:
+	// si Arango no responde, se asume que no tiene y el campo se mostrará.
+	hasReferrer := false
+	if h.referralRepo != nil {
+		if status, err := h.referralRepo.GetPatientReferralStatus(documentNumber); err == nil && status != nil {
+			hasReferrer = status.ReferredByName != ""
+		}
+	}
+
 	c.JSON(http.StatusOK, maskedPatientResponse{
 		FirstName:   maskName(patient.FirstName),
 		LastName:    maskName(patient.LastName),
@@ -128,6 +145,7 @@ func (h *PublicHandler) FindPatientByDocument(c *gin.Context) {
 		Exists:      true,
 		HasConsent:  hasConsent,
 		ConsentDate: consentDate,
+		HasReferrer: hasReferrer,
 	})
 }
 

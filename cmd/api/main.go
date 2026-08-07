@@ -150,7 +150,7 @@ func main() {
 	chatConfigHdl := handler.NewChatConfigHandler(chatConfigRepo, chatSrv)
 
 	// --- MÓDULO PÚBLICO (landing page, sin auth) ---
-	publicHdl := handler.NewPublicHandler(serviceSrv, patientSrv, appointSrv, consentRepo)
+	publicHdl := handler.NewPublicHandler(serviceSrv, patientSrv, appointSrv, consentRepo, referralRepo)
 
 	notifWorker := worker.NewNotificationWorker(notificationSrv)
 	notifWorker.Start()
