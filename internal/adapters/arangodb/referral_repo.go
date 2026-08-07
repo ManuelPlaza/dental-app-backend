@@ -53,11 +53,19 @@ func (r *arangoReferralRepo) LinkReferral(referrerDoc, referredDoc string) error
 
 	from := "patients/" + referrerDoc
 	to := "patients/" + referredDoc
+	// Regla de negocio "set-once": un paciente tiene A LO SUMO un referidor.
+	// La arista solo se crea si el referido (@to) aún no tiene NINGUNA arista
+	// entrante en `referred`. Si ya tiene referidor —el mismo u otro— no se hace
+	// nada. El guard es atómico dentro de la query (subconsulta + INSERT condicional
+	// sobre [1] o []), así que dos citas concurrentes no pueden asignar dos
+	// referidores al mismo paciente: no hay ventana de condición de carrera.
 	aql := `
-		UPSERT { _from: @from, _to: @to }
-		INSERT { _from: @from, _to: @to, created_at: DATE_ISO8601(DATE_NOW()) }
-		UPDATE {}
-		IN referred
+		LET yaTieneReferidor = LENGTH(
+			FOR e IN referred FILTER e._to == @to LIMIT 1 RETURN 1
+		)
+		FOR x IN (yaTieneReferidor == 0 ? [1] : [])
+			INSERT { _from: @from, _to: @to, created_at: DATE_ISO8601(DATE_NOW()) }
+			IN referred
 	`
 	cursor, err := r.db.Query(ctx, aql, &arangodb.QueryOptions{
 		BindVars: map[string]interface{}{"from": from, "to": to},

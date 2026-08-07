@@ -133,6 +133,8 @@ type ReferralGraphRepository interface {
 	// SyncPatient upserta el vértice del paciente en la colección `patients`.
 	SyncPatient(id uint, doc, name string) error
 	// LinkReferral crea la arista referidor → referido en la colección `referred`.
+	// Set-once: solo la crea si el referido aún no tiene referidor; si ya lo tiene
+	// (el mismo u otro), no hace nada. Un paciente tiene a lo sumo un referidor.
 	LinkReferral(referrerDoc, referredDoc string) error
 	// TopReferrers retorna los N pacientes con más referidos, ordenados desc.
 	TopReferrers(limit int) ([]domain.TopReferrer, error)
