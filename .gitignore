@@ -24,3 +24,4 @@ logfile
 
 # Temporales
 tmp/
+*.exe~
