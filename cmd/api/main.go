@@ -290,6 +290,7 @@ func main() {
 
 		// Grafo de referidos ArangoDB
 		v1.GET("/admin/referrals/top", referralHdl.TopReferrers)
+		v1.GET("/admin/referrals/network", referralHdl.Ambassadors)
 	}
 
 	// 5. Correr Servidor

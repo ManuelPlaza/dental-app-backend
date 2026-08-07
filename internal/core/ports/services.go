@@ -116,6 +116,9 @@ type PaymentLinkService interface {
 type ReferralService interface {
 	// TopReferrers retorna los N pacientes que más referidos han traído.
 	TopReferrers(limit int) ([]domain.TopReferrer, error)
+	// Ambassadors retorna los N embajadores por red completa (influencia real,
+	// contando toda la descendencia hasta `depth` niveles de profundidad).
+	Ambassadors(depth, limit int) ([]domain.Ambassador, error)
 }
 
 type ChatService interface {

@@ -68,6 +68,68 @@ func (r *arangoReferralRepo) LinkReferral(referrerDoc, referredDoc string) error
 	return cursor.Close()
 }
 
+// ReferralNetwork calcula los embajadores por RED COMPLETA usando traversal
+// nativo de grafo. Para cada paciente recorre hacia afuera (OUTBOUND) hasta
+// `depth` niveles y cuenta cuántos pacientes distintos alcanza.
+//
+// La diferencia con TopReferrers: si Manuel refirió a Clara y Clara refirió a
+// Reinaldo, TopReferrers da "Manuel: 1", pero aquí da "network_total: 2" porque
+// Reinaldo existe gracias a la cadena que inició Manuel.
+//
+// Opciones clave del traversal:
+//   - uniqueVertices: "global" → cada paciente se cuenta UNA sola vez aunque
+//     haya varios caminos hacia él, y evita contar al propio referidor si el
+//     grafo tiene ciclos (ej: Manuel↔Clara se refieren mutuamente).
+//   - order: "bfs" → requerido por uniqueVertices "global"; recorre por niveles.
+func (r *arangoReferralRepo) ReferralNetwork(depth, limit int) ([]domain.Ambassador, error) {
+	if r.db == nil {
+		return []domain.Ambassador{}, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	aql := `
+		FOR referrer IN patients
+		  LET network_total = LENGTH(
+		    FOR v IN 1..@depth OUTBOUND referrer._id referred
+		      OPTIONS { uniqueVertices: "global", order: "bfs" }
+		      RETURN v._key
+		  )
+		  FILTER network_total > 0
+		  LET direct = LENGTH(
+		    FOR e IN referred FILTER e._from == referrer._id RETURN 1
+		  )
+		  SORT network_total DESC, direct DESC
+		  LIMIT @limit
+		  RETURN {
+		    document_number: referrer.document_number,
+		    name:            referrer.name,
+		    direct:          direct,
+		    network_total:   network_total
+		  }
+	`
+	cursor, err := r.db.Query(ctx, aql, &arangodb.QueryOptions{
+		BindVars: map[string]interface{}{"depth": depth, "limit": limit},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("arango referral network: %w", err)
+	}
+	defer cursor.Close()
+
+	var results []domain.Ambassador
+	for cursor.HasMore() {
+		var item domain.Ambassador
+		if _, err := cursor.ReadDocument(ctx, &item); err != nil {
+			break
+		}
+		results = append(results, item)
+	}
+	if results == nil {
+		results = []domain.Ambassador{}
+	}
+	return results, nil
+}
+
 func (r *arangoReferralRepo) GetPatientReferralStatus(doc string) (*domain.PatientReferralStatus, error) {
 	if r.db == nil {
 		return nil, nil
