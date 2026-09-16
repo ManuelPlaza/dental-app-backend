@@ -64,6 +64,7 @@ services:
       ARANGO_USER: root
       ARANGO_PASSWORD: ${ARANGO_PASSWORD}
       ARANGO_DATABASE: ${ARANGO_DATABASE}
+      VERIFIK_API_TOKEN: ${VERIFIK_API_TOKEN}
     depends_on:
       db:
         condition: service_healthy

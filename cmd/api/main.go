@@ -15,6 +15,7 @@ import (
 	"dental-app/internal/adapters/nequi"
 	"dental-app/internal/adapters/repository"
 	"dental-app/internal/adapters/sse"
+	"dental-app/internal/adapters/verifik"
 	"dental-app/internal/adapters/worker"
 	"dental-app/internal/core/services"
 
@@ -108,8 +109,14 @@ func main() {
 	referralSrv := services.NewReferralService(referralRepo)
 	referralHdl := handler.NewReferralHandler(referralSrv)
 
+	// --- MÓDULO VERIFICACIÓN DE IDENTIDAD (Verifik) ---
+	// Cliente Verifik envuelto en una caché Postgres (24h) para no re-cobrar
+	// créditos en reintentos del mismo documento.
+	identityVerificationRepo := repository.NewGormIdentityVerificationRepo(db)
+	identityVerifier := verifik.NewCachedVerifier(verifik.NewClient(), identityVerificationRepo, 24*time.Hour)
+
 	// --- MÓDULO CITAS ---
-	appointSrv := services.NewAppointmentService(appointRepo, patientRepo, serviceRepo, specialistRepo, notificationSrv, consentRepo, metaClient, referralRepo)
+	appointSrv := services.NewAppointmentService(appointRepo, patientRepo, serviceRepo, specialistRepo, notificationSrv, consentRepo, metaClient, referralRepo, identityVerifier)
 	appointHdl := handler.NewAppointmentHandler(appointSrv)
 
 	// --- MÓDULO 3: PAGOS (Caja) ---

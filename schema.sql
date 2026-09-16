@@ -262,3 +262,19 @@ CREATE TABLE IF NOT EXISTS "ChatConfig" (
 
 ALTER TABLE "Appointments" ADD COLUMN IF NOT EXISTS fbclid TEXT NOT NULL DEFAULT '';
 ALTER TABLE "Patient" ADD COLUMN IF NOT EXISTS anonymized_at TIMESTAMP;
+
+-- Caché de verificación de identidad (Verifik). Evita re-cobrar créditos en
+-- reintentos del mismo documento dentro de la ventana de frescura (expires_at).
+CREATE TABLE IF NOT EXISTS "IdentityVerifications" (
+    id                 BIGSERIAL PRIMARY KEY,
+    document_number    VARCHAR(20) NOT NULL UNIQUE,
+    is_valid           BOOLEAN NOT NULL DEFAULT FALSE,
+    is_alive           BOOLEAN NOT NULL DEFAULT FALSE,
+    document_status    VARCHAR(40) NOT NULL DEFAULT '',
+    verifik_request_id VARCHAR(64) NOT NULL DEFAULT '',
+    credits_charged    NUMERIC(5,2) NOT NULL DEFAULT 0,
+    verified_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    expires_at         TIMESTAMPTZ NOT NULL,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_identity_verifications_expires ON "IdentityVerifications" (document_number, expires_at);

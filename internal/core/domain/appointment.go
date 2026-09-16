@@ -119,6 +119,9 @@ func (Appointment) TableName() string {
 type PublicAppointmentRequest struct {
 	// Datos del paciente
 	DocumentNumber string `json:"document_number" binding:"required"`
+	// Tipo de documento para la verificación de identidad (CC | PPT). Si el
+	// formulario no lo envía, el backend asume CC.
+	DocumentType string `json:"document_type"`
 	FirstName      string `json:"first_name"      binding:"required"`
 	LastName       string `json:"last_name"       binding:"required"`
 	Phone          string `json:"phone"           binding:"required"`
