@@ -94,9 +94,16 @@ func main() {
 	// --- MÓDULO 2: CITAS (Agenda) ---
 	appointRepo := repository.NewGormAppointmentRepo(db)
 
+	// --- MÓDULO VERIFICACIÓN DE IDENTIDAD (Verifik) ---
+	// Cliente Verifik con caché Postgres (24h) para no re-cobrar créditos en
+	// reintentos del mismo documento. Se usa al CONFIRMAR la cita (punto donde se
+	// decide si se atenderá a la persona).
+	identityVerificationRepo := repository.NewGormIdentityVerificationRepo(db)
+	identityVerifier := verifik.NewCachedVerifier(verifik.NewClient(), identityVerificationRepo, 24*time.Hour)
+
 	// --- MÓDULO NOTIFICACIONES ---
 	notificationRepo := repository.NewGormNotificationRepo(db)
-	notificationSrv := services.NewNotificationService(notificationRepo, appointRepo, patientRepo)
+	notificationSrv := services.NewNotificationService(notificationRepo, appointRepo, patientRepo, identityVerifier)
 	notificationHdl := handler.NewNotificationHandler(notificationSrv)
 
 	// --- MÓDULO 5: ESPECIALISTAS (declarado aquí por dependencia en citas) ---
@@ -109,14 +116,8 @@ func main() {
 	referralSrv := services.NewReferralService(referralRepo)
 	referralHdl := handler.NewReferralHandler(referralSrv)
 
-	// --- MÓDULO VERIFICACIÓN DE IDENTIDAD (Verifik) ---
-	// Cliente Verifik envuelto en una caché Postgres (24h) para no re-cobrar
-	// créditos en reintentos del mismo documento.
-	identityVerificationRepo := repository.NewGormIdentityVerificationRepo(db)
-	identityVerifier := verifik.NewCachedVerifier(verifik.NewClient(), identityVerificationRepo, 24*time.Hour)
-
 	// --- MÓDULO CITAS ---
-	appointSrv := services.NewAppointmentService(appointRepo, patientRepo, serviceRepo, specialistRepo, notificationSrv, consentRepo, metaClient, referralRepo, identityVerifier)
+	appointSrv := services.NewAppointmentService(appointRepo, patientRepo, serviceRepo, specialistRepo, notificationSrv, consentRepo, metaClient, referralRepo)
 	appointHdl := handler.NewAppointmentHandler(appointSrv)
 
 	// --- MÓDULO 3: PAGOS (Caja) ---
@@ -152,7 +153,7 @@ func main() {
 	// --- MÓDULO CHATBOT IA ---
 	groqClient := deepseek.NewClient()
 	chatConfigRepo := repository.NewGormChatConfigRepo(db)
-	chatSrv := services.NewChatService(serviceRepo, chatConfigRepo, groqClient, referralRepo, patientRepo, appointRepo)
+	chatSrv := services.NewChatService(serviceRepo, chatConfigRepo, groqClient, referralRepo, patientRepo, appointRepo, identityVerifier)
 	chatHdl := handler.NewChatHandler(chatSrv)
 	chatConfigHdl := handler.NewChatConfigHandler(chatConfigRepo, chatSrv)
 

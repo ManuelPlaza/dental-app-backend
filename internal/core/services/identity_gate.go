@@ -1,9 +1,14 @@
 package services
 
 import (
+	"context"
 	"errors"
+	"log"
+	"strings"
+	"time"
 
 	"dental-app/internal/core/domain"
+	"dental-app/internal/core/ports"
 )
 
 // Generic, non-revealing message for rules 2 and 3: we must not disclose the
@@ -12,6 +17,44 @@ const identityGenericRejection = "No fue posible validar el documento ingresado"
 
 // Specific message for rule 4 (document not found).
 const identityNotFoundRejection = "No se encontró el documento ingresado"
+
+// checkIdentity runs the Verifik verification for a document and applies the
+// business rules. It returns a user-facing rejection error when the identity is
+// definitively invalid (rules 2-4: deceased, cancellation novedad, not found),
+// or nil to allow — both when the document is valid (rule 1) and when Verifik
+// fails technically or has no credits (rule 5, logged for audit). A nil verifier
+// disables the check.
+func checkIdentity(verifier ports.IdentityVerifier, documentType, documentNumber string) error {
+	if verifier == nil {
+		return nil
+	}
+
+	docType := strings.ToUpper(strings.TrimSpace(documentType))
+	if docType == "" {
+		docType = domain.DocumentTypeCC
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+
+	result, verifyErr := verifier.VerifyIdentity(ctx, docType, documentNumber)
+	if verifyErr != nil {
+		// Rule 5: technical failure (including no credits) → allow, log the incident
+		// (document, error, timestamp) for later audit.
+		log.Printf("[identity] technical failure — allowed WITHOUT verification | doc=%s type=%s ts=%s err=%v",
+			documentNumber, docType, time.Now().UTC().Format(time.RFC3339), verifyErr)
+		return nil
+	}
+
+	if rejectErr := identityGate(result, nil); rejectErr != nil {
+		// Rules 2-4: log the internal detail; the caller returns only the generic message.
+		log.Printf("[identity] rejected | doc=%s status=%s alive=%v valid=%v reqID=%s credits=%.2f",
+			documentNumber, result.DocumentStatus, result.IsAlive, result.IsValid, result.VerifikRequestID, result.CreditsCharged)
+		return rejectErr
+	}
+
+	return nil // Rule 1: valid and alive.
+}
 
 // identityGate applies the appointment identity rules and returns the user-facing
 // rejection error, or nil to allow creation.

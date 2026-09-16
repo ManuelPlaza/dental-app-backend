@@ -16,15 +16,14 @@ var bogotaLoc, _ = time.LoadLocation("America/Bogota")
 
 // 1. DEFINICIÓN DE LA ESTRUCTURA
 type appointmentService struct {
-	repo             ports.AppointmentRepository
-	patientRepo      ports.PatientRepository
-	serviceRepo      ports.ServiceRepository
-	specialistRepo   ports.SpecialistRepository
-	notificationSrv  ports.NotificationService
-	consentRepo      ports.DataConsentRepository
-	metaClient       ports.MetaCAPIClient
-	referralRepo     ports.ReferralGraphRepository
-	identityVerifier ports.IdentityVerifier
+	repo            ports.AppointmentRepository
+	patientRepo     ports.PatientRepository
+	serviceRepo     ports.ServiceRepository
+	specialistRepo  ports.SpecialistRepository
+	notificationSrv ports.NotificationService
+	consentRepo     ports.DataConsentRepository
+	metaClient      ports.MetaCAPIClient
+	referralRepo    ports.ReferralGraphRepository
 }
 
 // 2. CONSTRUCTOR
@@ -37,18 +36,16 @@ func NewAppointmentService(
 	consentRepo ports.DataConsentRepository,
 	metaClient ports.MetaCAPIClient,
 	referralRepo ports.ReferralGraphRepository,
-	identityVerifier ports.IdentityVerifier,
 ) ports.AppointmentService {
 	return &appointmentService{
-		repo:             repo,
-		patientRepo:      patientRepo,
-		serviceRepo:      serviceRepo,
-		specialistRepo:   specialistRepo,
-		notificationSrv:  notificationSrv,
-		consentRepo:      consentRepo,
-		metaClient:       metaClient,
-		referralRepo:     referralRepo,
-		identityVerifier: identityVerifier,
+		repo:            repo,
+		patientRepo:     patientRepo,
+		serviceRepo:     serviceRepo,
+		specialistRepo:  specialistRepo,
+		notificationSrv: notificationSrv,
+		consentRepo:     consentRepo,
+		metaClient:      metaClient,
+		referralRepo:    referralRepo,
 	}
 }
 
@@ -167,42 +164,6 @@ func (s *appointmentService) Schedule(app *domain.Appointment) error {
 //   - status siempre "pending" (ignorado del request)
 //   - specialist_id nunca asignado (admin lo asigna después)
 //   - end_time calculado automáticamente desde duration_minutes del servicio
-// verifyIdentity runs the Verifik identity check for a public booking and applies
-// the business rules. It returns a user-facing error only when the appointment
-// must be rejected (rules 2-4); a technical failure (rule 5) or a missing verifier
-// returns nil so the appointment is still created (and the incident is logged).
-func (s *appointmentService) verifyIdentity(req *domain.PublicAppointmentRequest) error {
-	if s.identityVerifier == nil {
-		return nil // Feature disabled / not wired → do not block.
-	}
-
-	docType := strings.ToUpper(strings.TrimSpace(req.DocumentType))
-	if docType == "" {
-		docType = domain.DocumentTypeCC
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
-	defer cancel()
-
-	result, verifyErr := s.identityVerifier.VerifyIdentity(ctx, docType, req.DocumentNumber)
-	if verifyErr != nil {
-		// Rule 5: technical failure → allow the appointment, log the incident
-		// (document, error, timestamp) so we can audit unverified creations.
-		log.Printf("[identity] technical failure — appointment allowed WITHOUT verification | doc=%s type=%s ts=%s err=%v",
-			req.DocumentNumber, docType, time.Now().UTC().Format(time.RFC3339), verifyErr)
-		return nil
-	}
-
-	if rejectErr := identityGate(result, nil); rejectErr != nil {
-		// Rules 2-4: log the internal detail; return only the generic message.
-		log.Printf("[identity] appointment rejected | doc=%s status=%s alive=%v valid=%v reqID=%s credits=%.2f",
-			req.DocumentNumber, result.DocumentStatus, result.IsAlive, result.IsValid, result.VerifikRequestID, result.CreditsCharged)
-		return rejectErr
-	}
-
-	return nil // Rule 1: valid and alive → allow.
-}
-
 func (s *appointmentService) ScheduleFromWeb(req *domain.PublicAppointmentRequest) (*domain.Appointment, error) {
 	// 1. Verificar consentimiento Ley 1581 — PRIMERA validación, bloquea todo lo demás.
 	// Si el paciente ya aceptó en una cita anterior, no se le exige volver a aceptar
@@ -251,13 +212,6 @@ func (s *appointmentService) ScheduleFromWeb(req *domain.PublicAppointmentReques
 		return nil, errors.New("servicio no encontrado")
 	}
 	endBogota := startBogota.Add(time.Duration(svc.DurationMinutes) * time.Minute)
-
-	// 3.5 Verificación de identidad (Verifik) — antes de persistir la cita.
-	// Se ubica aquí para que las validaciones locales baratas (horario, servicio)
-	// rechacen primero y no gastemos créditos de Verifik en solicitudes inválidas.
-	if err := s.verifyIdentity(req); err != nil {
-		return nil, err
-	}
 
 	// 4. Buscar o crear paciente
 	patient, err := s.patientRepo.FindByDocumentNumber(req.DocumentNumber)

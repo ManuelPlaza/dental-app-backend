@@ -106,15 +106,16 @@ var appointmentTools = []deepseek.Tool{
 // ── Servicio ──────────────────────────────────────────────────────────────────
 
 type chatService struct {
-	serviceRepo     ports.ServiceRepository
-	chatConfigRepo  ports.ChatConfigRepository
-	deepseekClient  *deepseek.Client
-	referralRepo    ports.ReferralGraphRepository
-	patientRepo     ports.PatientRepository
-	appointmentRepo ports.AppointmentRepository
-	cacheMu         sync.RWMutex
-	cachedPrompt    string
-	cacheExpiry     time.Time
+	serviceRepo      ports.ServiceRepository
+	chatConfigRepo   ports.ChatConfigRepository
+	deepseekClient   *deepseek.Client
+	referralRepo     ports.ReferralGraphRepository
+	patientRepo      ports.PatientRepository
+	appointmentRepo  ports.AppointmentRepository
+	identityVerifier ports.IdentityVerifier
+	cacheMu          sync.RWMutex
+	cachedPrompt     string
+	cacheExpiry      time.Time
 }
 
 func NewChatService(
@@ -124,14 +125,16 @@ func NewChatService(
 	referralRepo ports.ReferralGraphRepository,
 	patientRepo ports.PatientRepository,
 	appointmentRepo ports.AppointmentRepository,
+	identityVerifier ports.IdentityVerifier,
 ) ports.ChatService {
 	return &chatService{
-		serviceRepo:     serviceRepo,
-		chatConfigRepo:  chatConfigRepo,
-		deepseekClient:  deepseekClient,
-		referralRepo:    referralRepo,
-		patientRepo:     patientRepo,
-		appointmentRepo: appointmentRepo,
+		serviceRepo:      serviceRepo,
+		chatConfigRepo:   chatConfigRepo,
+		deepseekClient:   deepseekClient,
+		referralRepo:     referralRepo,
+		patientRepo:      patientRepo,
+		appointmentRepo:  appointmentRepo,
+		identityVerifier: identityVerifier,
 	}
 }
 
@@ -332,6 +335,19 @@ func (s *chatService) toolConfirmarCita(doc, fecha string) string {
 			"La cita del %s a las %s ya está en estado '%s' y no puede confirmarse.",
 			start.Format("02/01/2006"), start.Format("03:04 PM"), statusLabel(appt.Status),
 		))
+	}
+
+	// Verificación de identidad en la confirmación (autoservicio, igual que el correo).
+	// Si la cédula es de un fallecido o tiene una novedad definitiva, se cancela la
+	// cita. Un fallo técnico de Verifik NO bloquea (regla 5). Mensaje genérico, sin
+	// exponer la causa (Ley 1581 / ISO 27001).
+	if rejectErr := checkIdentity(s.identityVerifier, domain.DocumentTypeCC, doc); rejectErr != nil {
+		appt.Status = "cancelled"
+		if uerr := s.appointmentRepo.Update(appt); uerr != nil {
+			log.Printf("[chatbot:confirmar] error cancelando cita id=%d tras rechazo de identidad: %v", appt.ID, uerr)
+		}
+		log.Printf("[chatbot:audit] CONFIRMAR RECHAZADO por identidad cita id=%d doc=%s", appt.ID, doc)
+		return errJSON("No fue posible confirmar la cita con el documento ingresado.")
 	}
 
 	confirmed, err := s.appointmentRepo.ConfirmByID(appt.ID)

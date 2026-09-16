@@ -15,20 +15,23 @@ import (
 )
 
 type notificationService struct {
-	repo        ports.NotificationRepository
-	appointRepo ports.AppointmentRepository
-	patientRepo ports.PatientRepository
+	repo             ports.NotificationRepository
+	appointRepo      ports.AppointmentRepository
+	patientRepo      ports.PatientRepository
+	identityVerifier ports.IdentityVerifier
 }
 
 func NewNotificationService(
 	repo ports.NotificationRepository,
 	appointRepo ports.AppointmentRepository,
 	patientRepo ports.PatientRepository,
+	identityVerifier ports.IdentityVerifier,
 ) ports.NotificationService {
 	return &notificationService{
-		repo:        repo,
-		appointRepo: appointRepo,
-		patientRepo: patientRepo, // ← estaba faltando esto
+		repo:             repo,
+		appointRepo:      appointRepo,
+		patientRepo:      patientRepo,
+		identityVerifier: identityVerifier,
 	}
 }
 
@@ -291,6 +294,21 @@ func (s *notificationService) ConfirmAppointment(token string) error {
 	}
 	if app.Status == "scheduled" {
 		return nil
+	}
+
+	// Verificación de identidad en el momento de la confirmación: es el punto donde
+	// se decide si se atenderá a la persona. Si la cédula es de un fallecido o tiene
+	// una novedad definitiva, la cita se CANCELA automáticamente. Un fallo técnico
+	// de Verifik (o falta de créditos) NO bloquea: la confirmación procede (regla 5).
+	if patient, perr := s.patientRepo.FindByID(app.PatientID); perr == nil && patient != nil {
+		if rejectErr := checkIdentity(s.identityVerifier, domain.DocumentTypeCC, patient.DocumentNumber); rejectErr != nil {
+			app.Status = "cancelled"
+			if uerr := s.appointRepo.Update(app); uerr != nil {
+				log.Printf("⚠️ error cancelando cita %d tras rechazo de identidad: %v", app.ID, uerr)
+			}
+			s.saveLog(n.ID, "identity_rejected", "Confirmación rechazada por verificación de identidad; cita cancelada")
+			return rejectErr // mensaje genérico → el endpoint redirige a /confirmar-cita?error=...
+		}
 	}
 
 	app.Status = "scheduled"
