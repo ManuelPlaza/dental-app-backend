@@ -21,6 +21,9 @@ type PatientRepository interface {
 	GetExpiringPatients(cutoff time.Time) ([]domain.Patient, error)
 	// AnonymizePatient reemplaza PII por valores neutrales y registra la fecha de anonimización.
 	AnonymizePatient(id uint, anonDoc string) error
+	// MarkDeceased marca al paciente como fallecido (por número de documento) con la
+	// novedad de la verificación de identidad. Idempotente.
+	MarkDeceased(documentNumber, note string) error
 }
 
 // ... (al final del archivo)

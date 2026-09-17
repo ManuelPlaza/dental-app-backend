@@ -278,3 +278,10 @@ CREATE TABLE IF NOT EXISTS "IdentityVerifications" (
     created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_identity_verifications_expires ON "IdentityVerifications" (document_number, expires_at);
+
+-- Estado de identidad del paciente (visible solo para el admin — need-to-know ISO 27001).
+-- is_deceased se marca cuando la verificación Verifik devuelve alive=false al confirmar;
+-- permite bloquear futuras creaciones sin re-consultar Verifik (la muerte es permanente).
+ALTER TABLE "Patient" ADD COLUMN IF NOT EXISTS is_deceased BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE "Patient" ADD COLUMN IF NOT EXISTS identity_note TEXT;
+ALTER TABLE "Patient" ADD COLUMN IF NOT EXISTS identity_checked_at TIMESTAMPTZ;

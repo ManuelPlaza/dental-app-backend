@@ -226,6 +226,12 @@ func (s *appointmentService) ScheduleFromWeb(req *domain.PublicAppointmentReques
 		if err := s.patientRepo.Save(patient); err != nil {
 			return nil, errors.New("error registrando paciente")
 		}
+	} else if patient.IsDeceased {
+		// Ya sabemos que el titular está fallecido por una verificación previa. La
+		// muerte es permanente: no se re-consulta Verifik ni se crea una cita destinada
+		// a cancelarse. Mensaje genérico al público (Ley 1581); el admin ve la novedad.
+		log.Printf("[identity] creación bloqueada — paciente marcado fallecido doc=%s", req.DocumentNumber)
+		return nil, errors.New(identityGenericRejection)
 	}
 
 	// 5. Obtener especialista default para satisfacer la FK (admin reasigna después)

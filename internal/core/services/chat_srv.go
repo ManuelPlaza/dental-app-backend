@@ -341,10 +341,16 @@ func (s *chatService) toolConfirmarCita(doc, fecha string) string {
 	// Si la cédula es de un fallecido o tiene una novedad definitiva, se cancela la
 	// cita. Un fallo técnico de Verifik NO bloquea (regla 5). Mensaje genérico, sin
 	// exponer la causa (Ley 1581 / ISO 27001).
-	if rejectErr := checkIdentity(s.identityVerifier, domain.DocumentTypeCC, doc); rejectErr != nil {
+	result, rejectErr := checkIdentity(s.identityVerifier, domain.DocumentTypeCC, doc)
+	if rejectErr != nil {
 		appt.Status = "cancelled"
 		if uerr := s.appointmentRepo.Update(appt); uerr != nil {
 			log.Printf("[chatbot:confirmar] error cancelando cita id=%d tras rechazo de identidad: %v", appt.ID, uerr)
+		}
+		if !result.IsAlive {
+			if merr := s.patientRepo.MarkDeceased(doc, identityDeceasedNote); merr != nil {
+				log.Printf("[chatbot:confirmar] error marcando paciente fallecido %s: %v", doc, merr)
+			}
 		}
 		log.Printf("[chatbot:audit] CONFIRMAR RECHAZADO por identidad cita id=%d doc=%s", appt.ID, doc)
 		return errJSON("No fue posible confirmar la cita con el documento ingresado.")

@@ -301,10 +301,18 @@ func (s *notificationService) ConfirmAppointment(token string) error {
 	// una novedad definitiva, la cita se CANCELA automáticamente. Un fallo técnico
 	// de Verifik (o falta de créditos) NO bloquea: la confirmación procede (regla 5).
 	if patient, perr := s.patientRepo.FindByID(app.PatientID); perr == nil && patient != nil {
-		if rejectErr := checkIdentity(s.identityVerifier, domain.DocumentTypeCC, patient.DocumentNumber); rejectErr != nil {
+		result, rejectErr := checkIdentity(s.identityVerifier, domain.DocumentTypeCC, patient.DocumentNumber)
+		if rejectErr != nil {
 			app.Status = "cancelled"
 			if uerr := s.appointRepo.Update(app); uerr != nil {
 				log.Printf("⚠️ error cancelando cita %d tras rechazo de identidad: %v", app.ID, uerr)
+			}
+			// Fallecido: se persiste en el paciente (el admin lo ve — need-to-know) y
+			// bloquea futuras creaciones sin re-consultar Verifik (la muerte es permanente).
+			if !result.IsAlive {
+				if merr := s.patientRepo.MarkDeceased(patient.DocumentNumber, identityDeceasedNote); merr != nil {
+					log.Printf("⚠️ error marcando paciente fallecido %s: %v", patient.DocumentNumber, merr)
+				}
 			}
 			s.saveLog(n.ID, "identity_rejected", "Confirmación rechazada por verificación de identidad; cita cancelada")
 			return rejectErr // mensaje genérico → el endpoint redirige a /confirmar-cita?error=...

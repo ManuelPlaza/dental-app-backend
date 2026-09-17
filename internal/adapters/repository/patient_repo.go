@@ -47,6 +47,18 @@ func (r *gormPatientRepo) FindByDocumentNumber(doc string) (*domain.Patient, err
 	return &patient, nil
 }
 
+// MarkDeceased marca al paciente como fallecido por número de documento, con la
+// novedad derivada de la verificación de identidad. Idempotente (upsert de flag).
+func (r *gormPatientRepo) MarkDeceased(documentNumber, note string) error {
+	return r.db.Table("\"Patient\"").
+		Where("document_number = ?", documentNumber).
+		Updates(map[string]interface{}{
+			"is_deceased":         true,
+			"identity_note":       note,
+			"identity_checked_at": time.Now().UTC(),
+		}).Error
+}
+
 // Update actualiza solo los campos permitidos del paciente
 func (r *gormPatientRepo) Update(id uint, patient *domain.Patient) error {
 	return r.db.Table("\"Patient\"").Where("id = ?", id).Updates(map[string]interface{}{

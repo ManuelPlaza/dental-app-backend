@@ -17,6 +17,11 @@ type Patient struct {
 	UserID                       *uint      `json:"user_id,omitempty"`
 	AnonymizedAt                 *time.Time `json:"anonymized_at,omitempty" gorm:"column:anonymized_at"`
 	CreatedAt                    time.Time  `json:"created_at"`
+	// Estado de identidad (verificación Verifik). Solo se expone al admin: el
+	// endpoint público usa maskedPatientResponse, no este struct.
+	IsDeceased        bool       `json:"is_deceased" gorm:"column:is_deceased"`
+	IdentityNote      string     `json:"identity_note,omitempty" gorm:"column:identity_note"`
+	IdentityCheckedAt *time.Time `json:"identity_checked_at,omitempty" gorm:"column:identity_checked_at"`
 }
 
 // ConsentStatus resume el estado de consentimiento y retención de datos de un paciente.
