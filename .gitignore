@@ -25,3 +25,7 @@ logfile
 # Temporales
 tmp/
 *.exe~
+
+# Claude Code (config local, no versionar)
+.claude/settings.json
+.claude/settings.local.json

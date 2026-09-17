@@ -1,8 +1,0 @@
-{
-  "permissions": {
-    "allow": [
-      "Bash(MSYS_NO_PATHCONV=1 docker exec dental-app-backend-arangodb-1 arangosh --server.password arango_dev --server.database dental_graph --javascript.execute /tmp/test_guard.js)",
-      "Bash(grep -vE \"arangosh|Please|^Warning|^$\")"
-    ]
-  }
-}
