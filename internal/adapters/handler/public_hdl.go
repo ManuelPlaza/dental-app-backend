@@ -51,6 +51,10 @@ type maskedPatientResponse struct {
 	// tiene referidor (set-once), no tiene sentido volver a preguntarlo.
 	// Solo un booleano por privacidad — nunca se expone el nombre del referidor.
 	HasReferrer bool `json:"has_referrer"`
+	// IsActive indica si el paciente está habilitado para agendar en línea. Es false
+	// cuando el paciente está fallecido o anonimizado. Deliberadamente NO revela el
+	// motivo (Ley 1581 / ISO 27001): el landing solo sabe que no está habilitado.
+	IsActive bool `json:"is_active"`
 }
 
 // maskName enmascara un nombre dejando el primer y último carácter visibles.
@@ -137,6 +141,10 @@ func (h *PublicHandler) FindPatientByDocument(c *gin.Context) {
 		}
 	}
 
+	// Un paciente fallecido (o anonimizado) queda inactivo: no habilitado para
+	// agendar en línea. El motivo NO se expone (solo el booleano is_active).
+	isActive := patient.AnonymizedAt == nil && !patient.IsDeceased
+
 	c.JSON(http.StatusOK, maskedPatientResponse{
 		FirstName:   maskName(patient.FirstName),
 		LastName:    maskName(patient.LastName),
@@ -146,6 +154,7 @@ func (h *PublicHandler) FindPatientByDocument(c *gin.Context) {
 		HasConsent:  hasConsent,
 		ConsentDate: consentDate,
 		HasReferrer: hasReferrer,
+		IsActive:    isActive,
 	})
 }
 
