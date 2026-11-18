@@ -15,6 +15,7 @@ import (
 	"dental-app/internal/adapters/nequi"
 	"dental-app/internal/adapters/repository"
 	"dental-app/internal/adapters/sse"
+	"dental-app/internal/adapters/storage"
 	"dental-app/internal/adapters/verifik"
 	"dental-app/internal/adapters/worker"
 	"dental-app/internal/core/services"
@@ -143,6 +144,15 @@ func main() {
 	bannerRepo := repository.NewGormBannerRepo(db)
 	bannerSrv := services.NewBannerService(bannerRepo)
 	bannerHdl := handler.NewBannerHandler(bannerSrv, bannerHub)
+
+	// Imágenes de banners en Garage (S3). Si S3_ENDPOINT no está definido, la subida queda deshabilitada.
+	media, err := storage.NewMediaFromEnv()
+	if err != nil {
+		log.Printf("⚠️  Almacenamiento de imágenes no disponible: %v", err)
+		media = nil
+	}
+	mediaHdl := handler.NewMediaHandler(media)
+	worker.NewMediaGCWorker(media, bannerSrv).Start()
 
 	// --- MÓDULO LINKS DE PAGO NEQUI ---
 	nequiClient := nequi.NewClient()
@@ -274,6 +284,7 @@ func main() {
 		v1.PATCH("/specialists/:id/set-default", specialistHdl.SetDefault)
 
 		// Rutas Banners (admin)
+		v1.POST("/banners/upload", mediaHdl.UploadBannerImage)
 		v1.POST("/banners", bannerHdl.Create)
 		v1.GET("/banners", bannerHdl.GetAll)
 		v1.GET("/banners/:id", bannerHdl.GetByID)
