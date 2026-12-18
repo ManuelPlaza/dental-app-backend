@@ -148,7 +148,7 @@ type AvailableSlots struct {
 	Date            string   `json:"date"`             // "2026-05-04"
 	ServiceID       uint     `json:"service_id"`
 	DurationMinutes int      `json:"duration_minutes"`
-	Slots           []string `json:"slots"`            // ["08:00","08:30",...]
+	Slots           []string `json:"slots"`            // ["09:00","09:30",...]
 }
 
 type AdminUpdateRequest struct {

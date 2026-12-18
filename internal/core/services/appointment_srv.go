@@ -49,6 +49,16 @@ func NewAppointmentService(
 	}
 }
 
+// Horario de atención en hora de Bogotá, vigente desde el 18-dic-2026:
+// lunes a viernes 9:00 a.m. a 5:00 p.m., sábados 9:00 a.m. a 12:00 m., domingos cerrado.
+// Es la fuente de verdad: validBusinessHours y GetAvailableSlots leen estas constantes, y el
+// sitio (lib/businessHours.ts), la agenda del admin y el chatbot (tabla "ChatConfig")
+// tienen que mostrar lo mismo.
+const (
+	weekdayOpenHour, weekdayCloseHour   = 9, 17
+	saturdayOpenHour, saturdayCloseHour = 9, 12
+)
+
 // Helper: validar horarios de atención en hora de Bogotá
 func validBusinessHours(t time.Time) error {
 	// Convertir a hora de Bogotá para validar
@@ -61,17 +71,17 @@ func validBusinessHours(t time.Time) error {
 		return errors.New("no atendemos los domingos")
 	}
 
-	// Sábado → 8am a 12pm
+	// Sábado → 9am a 12m
 	if weekday == time.Saturday {
-		if timeInMinutes < 8*60 || timeInMinutes >= 12*60 {
-			return errors.New("Los sábados atendemos de 8:00 a.m. a 12:00 p.m.")
+		if timeInMinutes < saturdayOpenHour*60 || timeInMinutes >= saturdayCloseHour*60 {
+			return errors.New("Los sábados atendemos de 9:00 a.m. a 12:00 m.")
 		}
 		return nil
 	}
 
-	// Lunes a Viernes → 8am a 6pm
-	if timeInMinutes < 8*60 || timeInMinutes >= 18*60 {
-		return errors.New("El horario de atención es de 8:00 a.m. a 6:00 p.m.")
+	// Lunes a Viernes → 9am a 5pm
+	if timeInMinutes < weekdayOpenHour*60 || timeInMinutes >= weekdayCloseHour*60 {
+		return errors.New("El horario de atención es de 9:00 a.m. a 5:00 p.m.")
 	}
 
 	return nil
@@ -569,11 +579,11 @@ func (s *appointmentService) GetAvailableSlots(dateStr string, serviceID uint) (
 	y, m, d := date.Date()
 	var dayStart, dayEnd time.Time
 	if date.Weekday() == time.Saturday {
-		dayStart = time.Date(y, m, d, 8, 0, 0, 0, bogotaLoc)
-		dayEnd = time.Date(y, m, d, 12, 0, 0, 0, bogotaLoc)
+		dayStart = time.Date(y, m, d, saturdayOpenHour, 0, 0, 0, bogotaLoc)
+		dayEnd = time.Date(y, m, d, saturdayCloseHour, 0, 0, 0, bogotaLoc)
 	} else {
-		dayStart = time.Date(y, m, d, 8, 0, 0, 0, bogotaLoc)
-		dayEnd = time.Date(y, m, d, 18, 0, 0, 0, bogotaLoc)
+		dayStart = time.Date(y, m, d, weekdayOpenHour, 0, 0, 0, bogotaLoc)
+		dayEnd = time.Date(y, m, d, weekdayCloseHour, 0, 0, 0, bogotaLoc)
 	}
 
 	// Intervalo entre slots (configurable, default 30 min)
